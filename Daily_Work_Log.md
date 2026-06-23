@@ -75,3 +75,11 @@ All 7 Expert Advisors were successfully compiled using `MetaEditor64.exe` with *
   - Mapped all predefined `GridDistances` and `GridLots` lists exactly to preserve original backtesting behavior.
   - Successfully compiled the consolidated `Bucksbell_v2_Unified.mq5` using `MetaEditor64.exe` with **0 errors and 0 warnings**.
 
+#### Extreme Market Crash Protection System
+- **Designed Emergency Circuit Breaker:** Implemented a multi-conditional crash protection filter to block grid additions and new entries under severe one-directional market events.
+  - **Condition 1 (Directional Conflict):** Checks if the crash direction goes opposite to the trade basket (e.g., Bearish crash during BUY basket).
+  - **Condition 2 (Extreme Velocity):** Triggers if cumulative move exceeds points limit over last $N$ candles (e.g. 600 pts/3 M15 bars) OR a single candle exceeds 5x ATR.
+  - **Condition 3 (Basket Stress):** Filters out minor trades; only engages if exposure is at least 3 levels deep or drawdown exceeds 2.0%.
+  - **Actions & Recovery:** Blocks further grid recovery entries; triggers Telegram/MQL5 push notifications; displays remaining cooldown on dashboard status; resumes trading after the cooldown period (e.g., 60 minutes) and speed stabilization.
+  - Compiled and verified with **0 errors, 0 warnings**.
+

@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                        XAUUSD_GridEA.mq5                         |
 //|            Production-Grade Controlled Grid Trading EA            |
 //|            For XAUUSD H1 — Single Basket Architecture             |
@@ -186,6 +186,17 @@ input string NewsCurrency       = "USD"; // Currency to track (e.g. USD)
 input int    MinsBeforeNews     = 30;    // Pause X mins before news
 input int    MinsAfterNews      = 20;    // Pause X mins after news
 
+input group "=== EXTREME CRASH PROTECTION ==="
+input bool            UseCrashProtection      = true;       // Enable Extreme Crash Protection
+input ENUM_TIMEFRAMES CrashTimeframe          = PERIOD_M15; // Timeframe for crash detection (M5 or M15)
+input int             CrashVelocityBars       = 3;          // Velocity: number of bars to check
+input int             CrashVelocityPoints     = 600;        // Velocity: points move limit across bars
+input double          CrashSingleBarATR_Mult  = 5.0;        // Velocity: current bar vs ATR multiplier
+input int             CrashMinGridLevel       = 3;          // Stress: minimum grid level exposure
+input double          CrashMinDrawdownPct     = 2.0;        // Stress: minimum floating drawdown %
+input int             CrashHaltMinutes        = 60;         // Cooldown halt duration in minutes
+
+
 //+------------------------------------------------------------------+
 //| Parsed Grid Arrays (filled from CSV strings in OnInit)           |
 //+------------------------------------------------------------------+
@@ -246,6 +257,7 @@ datetime g_LastLossBar        = 0;
 int      g_BarsSinceAdverse   = 0;
 
 bool     g_TradingHalted      = false;
+datetime g_CrashHaltUntil     = 0;
 
 double   g_Point              = 0.0;
 int      g_Digits             = 0;
@@ -760,6 +772,132 @@ bool CheckCooldown()
    return (el >= CooldownBars);
 }
 
+
+//+------------------------------------------------------------------+
+//| TriggerCrashAlert — Send Push and print to Journal               |
+//+------------------------------------------------------------------+
+void TriggerCrashAlert(string reason)
+{
+   string msg = StringFormat("🚨 [%s] EMERGENCY CIRCUIT BREAKER DETECTED!\nReason: %s\nTrading halted for %d minutes.", 
+                             g_BotName, reason, CrashHaltMinutes);
+   SendNotification(msg);
+   Print(msg);
+}
+
+//+------------------------------------------------------------------+
+//| IsCrashProtectionActive — Emergency Circuit Breaker Check        |
+//+------------------------------------------------------------------+
+bool IsCrashProtectionActive(string &reason)
+{
+   if(!UseCrashProtection) return false;
+
+   datetime now = TimeCurrent();
+
+   // 1. Check if we are currently in a halt cooldown
+   if(g_CrashHaltUntil > 0)
+   {
+      if(now < g_CrashHaltUntil)
+      {
+         int minsLeft = (int)((g_CrashHaltUntil - now) / 60);
+         reason = StringFormat("Crash Halt Cooldown (%dm left)", minsLeft);
+         return true;
+      }
+      else
+      {
+         g_CrashHaltUntil = 0; // Cooldown expired
+      }
+   }
+
+   // We only activate if there is an active basket with market exposure
+   if(!g_BasketActive || g_GridLevel <= 0) return false;
+
+   // 2. Condition 3: Basket Stress (Exposure Check)
+   double dd = GetEquityDrawdownPct();
+   bool isStressed = (g_GridLevel >= CrashMinGridLevel) || (dd >= CrashMinDrawdownPct);
+   if(!isStressed) return false;
+
+   // 3. Condition 2: Extreme Velocity Move & Condition 1: Direction Conflict
+   
+   // --- Velocity Check A: Cumulative Move ---
+   double opens[];
+   ArraySetAsSeries(opens, true);
+   int copiedOpens = CopyOpen(_Symbol, CrashTimeframe, 0, CrashVelocityBars, opens);
+   if(copiedOpens >= CrashVelocityBars)
+   {
+      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      double oldestOpen = opens[CrashVelocityBars - 1];
+      
+      if(g_BasketDirection == 1) // BUY Basket (conflicts with BEARISH move)
+      {
+         double dropPoints = (oldestOpen - bid) / g_Point;
+         if(dropPoints >= CrashVelocityPoints)
+         {
+            g_CrashHaltUntil = now + (CrashHaltMinutes * 60);
+            reason = StringFormat("Bearish Crash: dropped %.1f pts > %d in %d bars", dropPoints, CrashVelocityPoints, CrashVelocityBars);
+            TriggerCrashAlert(reason);
+            return true;
+         }
+      }
+      else if(g_BasketDirection == -1) // SELL Basket (conflicts with BULLISH move)
+      {
+         double risePoints = (bid - oldestOpen) / g_Point;
+         if(risePoints >= CrashVelocityPoints)
+         {
+            g_CrashHaltUntil = now + (CrashHaltMinutes * 60);
+            reason = StringFormat("Bullish Spike: rose %.1f pts > %d in %d bars", risePoints, CrashVelocityPoints, CrashVelocityBars);
+            TriggerCrashAlert(reason);
+            return true;
+         }
+      }
+   }
+
+   // --- Velocity Check B: Single Candle Explosion vs ATR ---
+   double currentATR = 0.0;
+   int atrHandle = iATR(_Symbol, CrashTimeframe, 14);
+   if(atrHandle != INVALID_HANDLE)
+   {
+      double atrBuf[1];
+      if(CopyBuffer(atrHandle, 0, 0, 1, atrBuf) > 0)
+      {
+         currentATR = atrBuf[0];
+      }
+      IndicatorRelease(atrHandle);
+   }
+
+   if(currentATR > 0)
+   {
+      double currentOpen[], currentHigh[], currentLow[];
+      if(CopyOpen(_Symbol, CrashTimeframe, 0, 1, currentOpen) > 0 &&
+         CopyHigh(_Symbol, CrashTimeframe, 0, 1, currentHigh) > 0 &&
+         CopyLow(_Symbol, CrashTimeframe, 0, 1, currentLow) > 0)
+      {
+         double barRange = currentHigh[0] - currentLow[0];
+         double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         
+         bool isSingleBarExplosion = (barRange > CrashSingleBarATR_Mult * currentATR);
+         if(isSingleBarExplosion)
+         {
+            if(g_BasketDirection == 1 && bid < currentOpen[0]) // BUY basket + Bearish candle
+            {
+               g_CrashHaltUntil = now + (CrashHaltMinutes * 60);
+               reason = StringFormat("Bearish Single Bar Explosion (%.1f pts > %.1f ATR)", barRange / g_Point, CrashSingleBarATR_Mult);
+               TriggerCrashAlert(reason);
+               return true;
+            }
+            else if(g_BasketDirection == -1 && bid > currentOpen[0]) // SELL basket + Bullish candle
+            {
+               g_CrashHaltUntil = now + (CrashHaltMinutes * 60);
+               reason = StringFormat("Bullish Single Bar Explosion (%.1f pts > %.1f ATR)", barRange / g_Point, CrashSingleBarATR_Mult);
+               TriggerCrashAlert(reason);
+               return true;
+            }
+         }
+      }
+   }
+
+   return false;
+}
+
 //+------------------------------------------------------------------+
 //| Auto News Filter (MQL5 Calendar)                                 |
 //+------------------------------------------------------------------+
@@ -989,6 +1127,14 @@ void CheckGridExpansion()
    if(g_GridLevel >= MaxLevels || g_GridLevel >= MaxLevelsPerBasket)
    {
       g_BlockReason = StringFormat("Level cap %d/%d", g_GridLevel, MaxLevelsPerBasket);
+      return;
+   }
+
+   // Gate 1.5: Extreme Crash Protection (circuit breaker)
+   string crashReason = "";
+   if(IsCrashProtectionActive(crashReason))
+   {
+      g_BlockReason = crashReason;
       return;
    }
 
@@ -1718,6 +1864,13 @@ WriteDailyStats();
    {
       EvaluateEntry();
    }
+   
+   // Update block reason if crash protection is active
+   string crashCheckReason = "";
+   if(IsCrashProtectionActive(crashCheckReason))
+   {
+      g_BlockReason = crashCheckReason;
+   }
 
    // ── Dashboard ────────────────────────────────────────────────────
    double realBal = GetRealBalance(), realEq = GetRealEquity();
@@ -1786,6 +1939,21 @@ WriteDailyStats();
    string block = (g_BlockReason != "") ? "BLOCK: " + g_BlockReason : (g_BasketActive ? "MONITORING" : "WAITING FOR ENTRY");
    if(g_TradingHalted) block = "HALTED (Equity Stop)";
    
+   string crashStatus = "OFF";
+   if(UseCrashProtection)
+   {
+      datetime now = TimeCurrent();
+      if(g_CrashHaltUntil > now)
+      {
+         int minsLeft = (int)((g_CrashHaltUntil - now) / 60);
+         crashStatus = StringFormat("ACTIVE (Halt %dm left)", minsLeft);
+      }
+      else
+      {
+         crashStatus = "ON (Ready)";
+      }
+   }
+   
    // Force the news filter to run to update the next event text
    bool isNewsBlackout = false;
    if(UseNewsFilter) isNewsBlackout = IsNewsTime();
@@ -1833,7 +2001,7 @@ WriteDailyStats();
       "Next High Impact News: %s\n"
       "EMA(%d): %.5f (Dist: %.0f) | ATR: %.2f (Avg: %.2f)\n"
       "Spread: %d | Adv. Candles: %d\n"
-      "Survival Throttle: %s\n"
+      "Survival Throttle: %s | Crash Filter: %s\n"
       "Cooldown Bars Left: %d | Last Loss: %s\n"
       "Status: %s\n"
       "==================================================",
@@ -1857,7 +2025,7 @@ WriteDailyStats();
       nextNewsStr,
       EMA_Period, ema, emaDist, cATR, aATR,
       spread, g_ConsecutiveAdverseCandles,
-      currentThrottleStatus,
+      currentThrottleStatus, crashStatus,
       cdLeft,
       g_LastLossDirection ==  1 ? "BUY" : (g_LastLossDirection == -1 ? "SELL" : "None"),
       block
