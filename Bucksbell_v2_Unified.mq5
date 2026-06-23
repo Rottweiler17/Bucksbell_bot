@@ -185,6 +185,7 @@ input bool   FilterMedImpact    = false; // Block on Medium Impact
 input string NewsCurrency       = "USD"; // Currency to track (e.g. USD)
 input int    MinsBeforeNews     = 30;    // Pause X mins before news
 input int    MinsAfterNews      = 20;    // Pause X mins after news
+input bool   BlockGridOnNews    = true;  // Block grid expansion during news (Level 2+)
 
 input group "=== EXTREME CRASH PROTECTION ==="
 input bool            UseCrashProtection      = true;       // Enable Extreme Crash Protection
@@ -1135,6 +1136,13 @@ void CheckGridExpansion()
    if(IsCrashProtectionActive(crashReason))
    {
       g_BlockReason = crashReason;
+      return;
+   }
+
+   // Gate 1.7: News filter check (blocks grid additions during news)
+   if(BlockGridOnNews && IsNewsTime())
+   {
+      g_BlockReason = "News blackout window";
       return;
    }
 
