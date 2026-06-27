@@ -158,10 +158,10 @@ input double EquityStopPercent  = 0.0;  // Hard equity stop (% balance)
 input double MaxBasketLossPct   = 100;  // Early basket exit if loss > X% balance
 
 input group "=== SURVIVAL THROTTLE ==="
-input double DD_Level1_Pct      = 10.0;  // DD% to trigger Level 1 stretch
-input double DD_Level1_Mult     = 2.0;   // Multiplier for Level 1 stretch (e.g., 1.5x distance)
-input double DD_Level2_Pct      = 20.0;  // DD% to trigger Level 2 stretch
-input double DD_Level2_Mult     = 3.0;   // Multiplier for Level 2 stretch (e.g., 2.0x distance)
+input double DD_Level1_Pct      = 2.5;  // DD% to trigger Level 1 stretch
+input double DD_Level1_Mult     = 3;   // Multiplier for Level 1 stretch (e.g., 1.5x distance)
+input double DD_Level2_Pct      = 5.0;  // DD% to trigger Level 2 stretch
+input double DD_Level2_Mult     = 6;   // Multiplier for Level 2 stretch (e.g., 2.0x distance)
 input double DD_Pause_Pct       = 50.0;  // DD% to pause new grid entries
 input double MaxLotSize         = 100.0;  // Absolute max lot size safety limit
 
@@ -170,12 +170,12 @@ input int    TrendPauseCandles  = 0;     // Consecutive adverse H1 candles = pau
 input int    TrendReentryGuard  = 0;     // Clean bars required before same-dir re-entry
 
 input group "=== FILTERS ==="
-input int    MaxSpreadPoints    = 300;
+input int    MaxSpreadPoints    = 500;
 input int    ATR_Period         = 14;
 input double ATR_Multiplier     = 2.0;
 input bool   UseATR_Distance    = true;  // Stretch grid dynamically during high volatility
 input double ATR_Stretch_Trigger = 1.5;  // Volatility ratio to trigger stretch (1.2 = 20% spike)
-input double ATR_Stretch_Max    = 5.0;   // Maximum stretch multiplier (e.g., 2.5x distance)
+input double ATR_Stretch_Max    = 10;   // Maximum stretch multiplier (e.g., 2.5x distance)
 input int    MaxEMADistance     = 100000;
 
 input group "=== AUTO NEWS FILTER (MQL5 CALENDAR) ==="
@@ -190,8 +190,8 @@ input bool   BlockGridOnNews    = true;  // Block grid expansion during news (Le
 input group "=== EXTREME CRASH PROTECTION ==="
 input bool            UseCrashProtection      = true;       // Enable Extreme Crash Protection
 input ENUM_TIMEFRAMES CrashTimeframe          = PERIOD_M15; // Timeframe for crash detection (M5 or M15)
-input int             CrashVelocityBars       = 3;          // Velocity: number of bars to check
-input int             CrashVelocityPoints     = 600;        // Velocity: points move limit across bars
+input int             CrashVelocityBars       = 2;          // Velocity: number of bars to check
+input int             CrashVelocityPoints     = 5000;        // Velocity: points move limit across bars
 input double          CrashSingleBarATR_Mult  = 5.0;        // Velocity: current bar vs ATR multiplier
 input int             CrashMinGridLevel       = 3;          // Stress: minimum grid level exposure
 input double          CrashMinDrawdownPct     = 2.0;        // Stress: minimum floating drawdown %
@@ -1832,6 +1832,73 @@ void OnDeinit(const int reason)
 }
 
 //+------------------------------------------------------------------+
+//| SimulateSurvivalExcursion                                        |
+//+------------------------------------------------------------------+
+double SimulateSurvivalExcursion(int &maxLevelReached)
+{
+   double balance = GetRealBalance();
+   if(balance <= 0) { maxLevelReached = 0; return 0; }
+   
+   double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   double tickSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   if(tickSize <= 0) { maxLevelReached = 0; return 0; }
+   
+   double pointValue = (g_Point / tickSize) * tickValue;
+   
+   double currentExcursionPts = 0;
+   double totalLots = GetLotForLevel(1);
+   int currentLevel = 1;
+   double floatingLoss = 0;
+   
+   while(floatingLoss < balance && currentLevel <= MAX_GRID_LEVELS)
+   {
+       double currentDD = (floatingLoss / balance) * 100.0;
+       if(DD_Pause_Pct > 0 && currentDD >= DD_Pause_Pct)
+       {
+           double remainingBalance = balance - floatingLoss;
+           if(totalLots > 0) currentExcursionPts += remainingBalance / (totalLots * pointValue);
+           break;
+       }
+       
+       if(currentLevel < MAX_GRID_LEVELS && currentLevel < MaxLevels)
+       {
+           int baseDist = GetDistanceForLevel(currentLevel + 1);
+           int stretchedDist = baseDist;
+           
+           if(DD_Level2_Pct > 0 && currentDD >= DD_Level2_Pct)
+               stretchedDist = (int)MathRound(baseDist * DD_Level2_Mult);
+           else if(DD_Level1_Pct > 0 && currentDD >= DD_Level1_Pct)
+               stretchedDist = (int)MathRound(baseDist * DD_Level1_Mult);
+               
+           double lossIncrement = totalLots * stretchedDist * pointValue;
+           
+           if(floatingLoss + lossIncrement >= balance)
+           {
+               double remainingBalance = balance - floatingLoss;
+               currentExcursionPts += remainingBalance / (totalLots * pointValue);
+               break;
+           }
+           else
+           {
+               floatingLoss += lossIncrement;
+               currentExcursionPts += stretchedDist;
+               currentLevel++;
+               totalLots += GetLotForLevel(currentLevel);
+           }
+       }
+       else
+       {
+           double remainingBalance = balance - floatingLoss;
+           if(totalLots > 0) currentExcursionPts += remainingBalance / (totalLots * pointValue);
+           break;
+       }
+   }
+   
+   maxLevelReached = currentLevel;
+   return currentExcursionPts;
+}
+
+//+------------------------------------------------------------------+
 //| OnTick                                                           |
 //+------------------------------------------------------------------+
 void OnTick()
@@ -1986,6 +2053,24 @@ WriteDailyStats();
       nextNewsStr = StringFormat("%s (%s)", TimeToString(g_NextNewsEventTime, TIME_DATE|TIME_MINUTES), g_NextNewsEventName);
    }
 
+   int survivalMaxLvl = 0;
+   double survivalEst = SimulateSurvivalExcursion(survivalMaxLvl);
+   string survivalPriceStr = "N/A";
+   if(survivalEst > 0)
+   {
+       if(g_BasketActive && avg > 0)
+       {
+           double p = (g_BasketDirection == 1) ? avg - (survivalEst * g_Point) : avg + (survivalEst * g_Point);
+           survivalPriceStr = DoubleToString(p, g_Digits);
+       }
+       else
+       {
+           double pBuy = bid - (survivalEst * g_Point);
+           double pSell = bid + (survivalEst * g_Point);
+           survivalPriceStr = StringFormat("B<%.2f/S>%.2f", pBuy, pSell);
+       }
+   }
+
    Comment(StringFormat(
       "=== XAUUSD Grid EA v1.6 [Manual Table]%s ===\n"
       "Account: %s | Bal: %.2f | Eq: %.2f | DD: %.2f%%\n"
@@ -1997,6 +2082,7 @@ WriteDailyStats();
       "Floating PnL: %.2f (%.2f%%)\n"
       "Expected TP Profit: $%.2f\n"
       "Next Trigger: %s\n"
+      "Est. Survival Limit: %s (Max Lvl %d)\n"
       "Max DD ($): %.2f [All-Time: %.2f]\n"
       "Worst DD %%: %.2f%% [All-Time: %.2f%%]\n"
       "Max Lots: %.2f [All-Time: %.2f]\n"
@@ -2023,6 +2109,7 @@ WriteDailyStats();
       pnl, lossPct,
       projectedProfit,
       nextTrigger > 0 ? DoubleToString(nextTrigger, g_Digits) : "N/A",
+      survivalPriceStr, survivalMaxLvl,
       g_MaxFloatingDD_Daily, g_MaxFloatingDD_AllTime,
       g_WorstFloatingDDPct_Daily, g_WorstFloatingDDPct_AllTime,
       g_MaxLotsOpen_Daily, g_MaxLotsOpen_AllTime,
