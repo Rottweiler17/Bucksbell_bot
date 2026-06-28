@@ -1,4 +1,4 @@
-//+------------------------------------------------------------------+
+﻿//+------------------------------------------------------------------+
 //|                        XAUUSD_GridEA.mq5                         |
 //|            Production-Grade Controlled Grid Trading EA            |
 //|            For XAUUSD H1 — Single Basket Architecture             |
@@ -70,6 +70,10 @@ enum ENUM_GRID_VERSION
    GRID_V5 = 5,      // Bucksbell v5 Preset
    GRID_V6 = 6,      // Bucksbell v6 Preset
    GRID_V7 = 7,      // Bucksbell v7 Preset (Master Template)
+   GRID_V8 = 8,      // Bucksbell v8 Preset
+   GRID_V9 = 9,      // Bucksbell v9 Preset
+   GRID_V10 = 10,    // Bucksbell v10 Preset
+   GRID_V11 = 11,    // Bucksbell v11 Trend Sustainer Preset
    GRID_CUSTOM = 0   // Custom (Use CSV inputs below)
 };
 
@@ -125,11 +129,11 @@ input string GridDistances =
    "250,150,200,250";
 
 input group "=== MOBILE NOTIFICATIONS ==="
-input bool   NotifyOnBasketClose = true;  // Send push notification when basket closes
-input bool   NotifyOnDDStretch   = true;  // Send push notification when survival throttle engages
+input bool   NotifyOnBasketClose = false;  // Send push notification when basket closes
+input bool   NotifyOnDDStretch   = false;  // Send push notification when survival throttle engages
 input double NotifyOnDDPct       = 15.0;  // Send alert if drawdown crosses this %
-input bool   NotifyDailySummary  = true;  // Send a daily stats summary at midnight
-input bool   NotifyOnNewsBlock   = true;  // Send push notification when news blackout starts
+input bool   NotifyDailySummary  = false;  // Send a daily stats summary at midnight
+input bool   NotifyOnNewsBlock   = false;  // Send push notification when news blackout starts
 
 input group "=== CORE SETTINGS ==="
 input int    MaxLevels          = 100;   // Absolute max levels
@@ -162,6 +166,8 @@ input double DD_Level1_Pct      = 2.5;  // DD% to trigger Level 1 stretch
 input double DD_Level1_Mult     = 3;   // Multiplier for Level 1 stretch (e.g., 1.5x distance)
 input double DD_Level2_Pct      = 5.0;  // DD% to trigger Level 2 stretch
 input double DD_Level2_Mult     = 6;   // Multiplier for Level 2 stretch (e.g., 2.0x distance)
+input double DD_Level3_Pct      = 12.5; // DD% to trigger Level 3 stretch
+input double DD_Level3_Mult     = 10;   // Multiplier for Level 3 stretch (e.g., 10x distance)
 input double DD_Pause_Pct       = 50.0;  // DD% to pause new grid entries
 input double MaxLotSize         = 100.0;  // Absolute max lot size safety limit
 
@@ -239,6 +245,7 @@ double g_DayStartBalance = 0.0;
 
 bool g_NotifiedDD_Level1 = false;
 bool g_NotifiedDD_Level2 = false;
+bool g_NotifiedDD_Level3 = false;
 bool g_NotifiedDD_Custom = false;
 bool g_NotifiedNewsBlock = false;
 datetime g_LastNewsNotifiedTime = 0;
@@ -420,6 +427,11 @@ int GetThrottledDistance(int level, string &throttleStatus)
    int base = GetDistanceForLevel(level);
    
    // 1. Apply Drawdown Stretch (Highest Priority)
+   if(DD_Level3_Pct > 0 && dd >= DD_Level3_Pct) 
+   {
+      throttleStatus = "x" + DoubleToString(DD_Level3_Mult, 1) + " Stretch (>=" + DoubleToString(DD_Level3_Pct, 1) + "% DD)";
+      return (int)MathRound(base * DD_Level3_Mult);
+   }
    if(DD_Level2_Pct > 0 && dd >= DD_Level2_Pct) 
    {
       throttleStatus = "x" + DoubleToString(DD_Level2_Mult, 1) + " Stretch (>=" + DoubleToString(DD_Level2_Pct, 1) + "% DD)";
@@ -1022,8 +1034,9 @@ void ResetBasketState(CLOSE_REASON reason)
    
    // Reset Notification flags for the next basket
    g_NotifiedDD_Level1 = false;
-   g_NotifiedDD_Level2 = false;
-   g_NotifiedDD_Custom = false;
+    g_NotifiedDD_Level2 = false;
+    g_NotifiedDD_Level3 = false;
+    g_NotifiedDD_Custom = false;
 }
 
 //+------------------------------------------------------------------+
@@ -1410,10 +1423,15 @@ void UpdateTelemetry()
             SendNotification(StringFormat("⚠️ [%s] SURVIVAL THROTTLE ENGAGED! Drawdown crossed %.1f%%. Grid distance is now stretching (x%.1f) to protect margin.", g_BotName, DD_Level1_Pct, DD_Level1_Mult));
          }
          if(NotifyOnDDStretch && DD_Level2_Pct > 0 && currentDDPct >= DD_Level2_Pct && !g_NotifiedDD_Level2)
-         {
-            g_NotifiedDD_Level2 = true;
-            SendNotification(StringFormat("🚨 [%s] SEVERE DRAWDOWN! Crossed %.1f%%. Grid distance is now at max stretch (x%.1f).", g_BotName, DD_Level2_Pct, DD_Level2_Mult));
-         }
+          {
+             g_NotifiedDD_Level2 = true;
+             SendNotification(StringFormat("🚨 [%s] SEVERE DRAWDOWN! Crossed %.1f%%. Grid distance is now stretching (x%.1f).", g_BotName, DD_Level2_Pct, DD_Level2_Mult));
+          }
+          if(NotifyOnDDStretch && DD_Level3_Pct > 0 && currentDDPct >= DD_Level3_Pct && !g_NotifiedDD_Level3)
+          {
+             g_NotifiedDD_Level3 = true;
+             SendNotification(StringFormat("🚨 [%s] CRITICAL DRAWDOWN! Crossed %.1f%%. Grid distance is now at extreme stretch (x%.1f).", g_BotName, DD_Level3_Pct, DD_Level3_Mult));
+          }
          if(NotifyOnDDPct > 0 && currentDDPct >= NotifyOnDDPct && !g_NotifiedDD_Custom)
          {
             g_NotifiedDD_Custom = true;
@@ -1734,13 +1752,25 @@ int OnInit()
                       "0.74,0.75,0.76,0.77,0.78,0.79,0.80,0.81,0.82,0.83,"
                       "0.84,0.85,0.86,0.87,0.88,0.89,0.90,0.91,0.92,0.93,"
                       "0.94,0.95,0.96,0.97,0.98,0.99";
-         activeDist = "100,200,300,400,500,600,700,100,200,300,"
-                      "400,500,600,700,100,200,300,400,500,600,"
-                      "700,100,200,300,400,500,600,700,100,200,"
-                      "300,400,500,600,700,100,200,300,400,500,"
-                      "600,700,100,200,300,400,500,600,700,100,"
-                      "200,300,400,500,600,700,100,200,300,400,"
-                      "500,600,700,100,200,300,400,500,600,700";
+         activeDist = "100,200,300,400,500,600,700,800,900,1000,"
+                      "1100,1200,1300,1400,1500,100,200,300,400,500,600,700,"
+                      "800,900,1000,1100,1200,1300,1400,1500,100,200,300,400,"
+                      "500,600,700,800,900,1000,1100,1200,1300,1400,1500,100,"
+                      "200,300,400,500,600,700,800,900,1000,1100,"
+                      "1200,1300,1400,1500,100,200,300,400,500,600,700,800,"
+                      "900,1000,1100,1200,1300,1400,1500,100,200,300,400,500,"
+                      "600,700,800,900,1000,1100,1200,1300,1400,1500,100,200,"
+                      "300,400,500,600,700,800,900,1000,1100,1200,"
+                      "1300,1400,1500,100,200,300,400,500,600,700,800,900,"
+                      "1000,1100,1200,1300,1400,1500,100,200,300,400,500,600,"
+                      "700,800,900,1000,1100,1200,1300,1400,1500,100,200,300,"
+                      "400,500,600,700,800,900,1000,1100,1200,1300,1400,1500,"
+                      "100,200,300,400,500,600,700,800,900,1000,"
+                      "1100,1200,1300,1400,1500,100,200,300,400,500,600,700,"
+                      "800,900,1000,1100,1200,1300,1400,1500,100,200,300,400,"
+                      "500,600,700,800,900,1000,1100,1200,1300,1400,1500,100,"
+                      "200,300,400,500,600,700,800,900,1000,1100,"
+                      "1200,1300,1400,1500";
          break;
       case GRID_V7:
          g_BotName = "Bucksbell_v7";
@@ -1767,7 +1797,112 @@ int OnInit()
                       "200,250,150,200,250,150,200,250,150,200,"
                       "250,150,200,250";
          break;
-      case GRID_CUSTOM:
+      case GRID_V8:
+         g_BotName = "Bucksbell_v8";
+         activeLots = "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.11,0.12,0.13,0.13,0.15,0.17,0.17,0.19,0.20,0.21,"
+                      "0.23,0.24,0.26,0.27,0.28,0.29,0.30,0.31,0.32,0.33,"
+                      "0.34,0.35,0.36,0.37,0.38,0.39,0.40,0.41,0.42,0.43,"
+                      "0.44,0.45,0.46,0.47,0.48,0.49,0.50,0.51,0.52,0.53,"
+                      "0.54,0.55,0.56,0.57,0.58,0.59,0.60,0.61,0.62,0.63,"
+                      "0.64,0.65,0.66,0.67,0.68,0.69,0.70,0.71,0.72,0.73,"
+                      "0.74,0.75,0.76,0.77,0.78,0.79,0.80,0.81,0.82,0.83,"
+                      "0.84,0.85,0.86,0.87,0.88,0.89,0.90,0.91,0.92,0.93,"
+                      "0.94,0.95,0.96,0.97,0.98,0.99";
+         activeDist = "110,120,200,250,100,300,150,200,250,100,"
+                      "300,350,400,300,350,400,300,350,400,300,"
+                      "350,400,300,350,400,300,350,400,300,350,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "300,350,400,300,350,400,300,350,400,300";
+         break;
+      case GRID_V9:
+         g_BotName = "Bucksbell_v9";
+         activeLots = "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,";
+         activeDist = 
+                      "300,350,400,300,350,400,300,350,400,300,"
+                      "350,400,300,350,400,300,350,400,300,350,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "300,350,400,300,350,400,300,350,400,300,"
+                      "350,400,300,350,400,300,350,400,300,350,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "300,350,400,300,350,400,300,350,400,300,"
+                      "350,400,300,350,400,300,350,400,300,350,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "300,350,400,300,350,400,300,350,400,300";
+         break;
+      case GRID_V10:
+         g_BotName = "Bucksbell_v10";
+         activeLots = "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,"
+                      "0.11,0.12,0.13,0.13,0.15,0.17,0.17,0.19,0.20,0.21,"
+                      "0.23,0.24,0.26,0.27,0.28,0.29,0.30,0.31,0.32,0.33,"
+                      "0.34,0.35,0.36,0.37,0.38,0.39,0.40,0.41,0.42,0.43,"
+                      "0.44,0.45,0.46,0.47,0.48,0.49,0.50,0.51,0.52,0.53,"
+                      "0.54,0.55,0.56,0.57,0.58,0.59,0.60,0.61,0.62,0.63,"
+                      "0.64,0.65,0.66,0.67,0.68,0.69,0.70,0.71,0.72,0.73,"
+                      "0.74,0.75,0.76,0.77,0.78,0.79,0.80,0.81,0.82,0.83,"
+                      "0.84,0.85,0.86,0.87,0.88,0.89,0.90,0.91,0.92,0.93,"
+                      "0.94,0.95,0.96,0.97,0.98,0.99";
+         activeDist = "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "300,350,400,300,350,400,300,350,400,300,"
+                      "350,400,300,350,400,300,350,400,300,350,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "300,350,400,300,350,400,300,350,400,300"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "500,650,700,500,650,700,500,650,700,500,"
+                      "400,300,350,400,300,350,400,300,350,400,"
+                      "300,350,400,300,350,400,300,350,400,300";
+         break;
+      case GRID_V11:
+         g_BotName = "Bucksbell_v11";
+         activeLots = "0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,"
+                      "0.01,0.01,0.01,0.01,0.01,"
+                      "0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,"
+                      "0.02,0.02,0.02,0.02,0.02,"
+                      "0.03,0.03,0.03,0.03,0.03,0.03,0.03,0.03,0.03,0.03,"
+                      "0.03,0.03,0.03,0.03,0.03,"
+                      "0.04,0.04,0.04,0.04,0.04,0.04,0.04,0.04,0.04,0.04,"
+                      "0.04,0.04,0.04,0.04,0.04,"
+                      "0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,"
+                      "0.05,0.05,0.05,0.05,0.05,"
+                      "0.06,0.06,0.06,0.06,0.06,0.06,0.06,0.06,0.06,0.06,"
+                      "0.06,0.06,0.06,0.06,0.06,"
+                      "0.08,0.08,0.08,0.08,0.08,0.08,0.08,0.08,0.08,0.08";
+         activeDist = "200,200,200,200,200,200,200,200,200,200,"
+                      "300,300,300,300,300,300,300,300,300,300,"
+                      "300,300,300,300,300,"
+                      "400,400,400,400,400,400,400,400,400,400,"
+                      "400,400,400,400,400,400,400,400,400,400,"
+                      "400,400,400,400,400,"
+                      "500,500,500,500,500,500,500,500,500,500,"
+                      "500,500,500,500,500,500,500,500,500,500,"
+                      "500,500,500,500,500,"
+                      "600,600,600,600,600,600,600,600,600,600,"
+                      "600,600,600,600,600,600,600,600,600,600,"
+                      "600,600,600,600";
+         break;
+      case GRID_CUSTOM: 
          g_BotName = CustomBotName;
          activeLots = GridLots;
          activeDist = GridDistances;
@@ -1865,7 +2000,9 @@ double SimulateSurvivalExcursion(int &maxLevelReached)
            int baseDist = GetDistanceForLevel(currentLevel + 1);
            int stretchedDist = baseDist;
            
-           if(DD_Level2_Pct > 0 && currentDD >= DD_Level2_Pct)
+           if(DD_Level3_Pct > 0 && currentDD >= DD_Level3_Pct)
+               stretchedDist = (int)MathRound(baseDist * DD_Level3_Mult);
+           else if(DD_Level2_Pct > 0 && currentDD >= DD_Level2_Pct)
                stretchedDist = (int)MathRound(baseDist * DD_Level2_Mult);
            else if(DD_Level1_Pct > 0 && currentDD >= DD_Level1_Pct)
                stretchedDist = (int)MathRound(baseDist * DD_Level1_Mult);
