@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                        XAUUSD_GridEA.mq5                         |
 //|            Production-Grade Controlled Grid Trading EA            |
 //|            For XAUUSD H1 — Single Basket Architecture             |
@@ -55,6 +55,12 @@
 //+------------------------------------------------------------------+
 //| Enumerations                                                     |
 //+------------------------------------------------------------------+
+enum ENUM_TP_MODE
+{
+   TP_MODE_SLIDING = 0,   // Smooth Sliding Scale (Original)
+   TP_MODE_DISCRETE = 1   // Discrete TP1/TP2 Step (Aggressive)
+};
+
 enum ENUM_ENTRY_MODE
 {
    ENTRY_IMMEDIATE = 0,  // Immediate Entry
@@ -75,6 +81,7 @@ enum ENUM_GRID_VERSION
    GRID_V10 = 10,    // Bucksbell v10 Preset
    GRID_V11 = 11,    // Bucksbell v11 Trend Sustainer Preset
    GRID_V12 = 12,    // Bucksbell v12 Passive protection Preset
+   GRID_V13 = 13,    // Bucksbell v13 Aggressive Grid
    GRID_CUSTOM = 0   // Custom (Use CSV inputs below)
 };
 
@@ -151,9 +158,13 @@ input int    PullbackPoints     = 200;
 input int    CooldownBars       = 0;     // H1 bars to wait after basket close
 
 input group "=== TAKE PROFIT & TRAILING ==="
-input int    TP_Points          = 800;   // Base basket TP in points
-input int    TP_StepPoints      = 50;    // TP reduction per added level (compresses TP)
-input int    TP_MinPoints       = 400;   // Minimum TP distance (guarantees profit on deep grids)
+input ENUM_TP_MODE TP_Mode      = TP_MODE_SLIDING; // Choose Take Profit Logic
+input int    TP_Points          = 800;   // [Sliding] Base basket TP in points
+input int    TP_StepPoints      = 50;    // [Sliding] TP reduction per added level
+input int    TP_MinPoints       = 400;   // [Sliding] Minimum TP distance
+input int    TP1_Points         = 800;   // [Discrete] TP points for initial legs
+input int    TP2_Points         = 400;   // [Discrete] TP points for deeper legs
+input int    MaxLegs_TP1        = 5;     // [Discrete] Max legs using TP1
 input bool   UseTrailingStop    = false;  // Enable Basket Trailing Stop
 input int    TrailingStartPts   = 400;   // Start trailing when profit reaches X points
 input int    TrailingStepPts    = 150;   // Trail behind price by X points
@@ -1929,6 +1940,11 @@ int OnInit()
                       "1400,1400,1400,1400,1400,1400,1400,1400,1400,1400,"
                       "1400,1400,1400,1400,1400,1400,1400,1400,1400,1400,"
                       "1400,1400,1400,1400,1400,1400,1400,1400,1400";
+         break;
+      case GRID_V13:
+         g_BotName = "Bucksbell_v13_Aggressive";
+         activeLots = "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,0.11,0.13,0.14,0.15,0.16,0.16,0.17,0.19,0.21,0.23,0.26,0.28,0.31,0.33,0.35,0.40,0.43,0.46,0.48,0.50,0.53,0.56,0.60,0.63,0.65,0.67,0.69,0.71,0.74,0.77,0.80,0.84,0.88,0.93,0.95,0.98,1.00,1.10,1.20,1.30,1.50,1.60,1.80,1.95,2.00,2.10,2.20,2.30,2.40,2.50,2.60,2.70,2.80,2.90,3.10,3.30,3.60,3.80,3.90,4.00,4.10,4.20,4.30,4.40,4.50,4.60,4.70,4.80,4.90,5.00,5.10,5.20,5.30,5.40,5.50,5.60,5.70,5.80,5.90,6.00,6.10,6.20,6.30,6.40,6.50,6.60,6.70,6.80,6.90,7.00";
+         activeDist = "100,100,100,150,150,150,200,200,200,250,250,250,250,250,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,350,350,350,350,350,350,380,380,380,380,390,400,400,400,400,400,400,400,430,430,430,430,430,430,400,430,430,470,470,470,470,470,470,470,470,500,500,500,500,500,500,500,500,500,500,500,500,500,500,500";
          break;
       case GRID_CUSTOM: 
          g_BotName = CustomBotName;
