@@ -157,6 +157,9 @@ input ENUM_ENTRY_MODE EntryMode = ENTRY_IMMEDIATE;
 input int    PullbackPoints     = 200;
 input int    CooldownBars       = 0;     // H1 bars to wait after basket close
 
+input group "=== MANUAL TRADES ==="
+input bool   AbsorbManualTrades = true;  // Include manual trades (Magic=0) in same direction
+
 input group "=== TAKE PROFIT & TRAILING ==="
 input ENUM_TP_MODE TP_Mode      = TP_MODE_SLIDING; // Choose Take Profit Logic
 input int    TP_Points          = 800;   // [Sliding] Base basket TP in points
@@ -573,14 +576,33 @@ void UpdateBarsSinceAdverse(int pendDir)
 }
 
 //+------------------------------------------------------------------+
+//| IsValidPosition — Check if position belongs to basket            |
+//+------------------------------------------------------------------+
+bool IsValidPosition(int i, int targetDir = 0)
+{
+   if(PositionGetSymbol(i) != _Symbol) return false;
+   
+   long magic = PositionGetInteger(POSITION_MAGIC);
+   if(magic != MagicNumber && (!AbsorbManualTrades || magic != 0)) return false;
+   
+   if(targetDir != 0)
+   {
+      int type = (int)PositionGetInteger(POSITION_TYPE);
+      int posDir = (type == POSITION_TYPE_BUY) ? 1 : -1;
+      if(posDir != targetDir) return false;
+   }
+   
+   return true;
+}
+
+//+------------------------------------------------------------------+
 //| CountPositions                                                   |
 //+------------------------------------------------------------------+
 int CountPositions()
 {
    int n = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
-      if(PositionGetSymbol(i) == _Symbol &&
-         PositionGetInteger(POSITION_MAGIC) == MagicNumber)
+      if(IsValidPosition(i, g_BasketDirection))
          n++;
    return n;
 }
@@ -593,8 +615,7 @@ double BasketAveragePrice()
    double tl = 0, ws = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, g_BasketDirection)) continue;
       double lot = PositionGetDouble(POSITION_VOLUME);
       tl += lot; ws += PositionGetDouble(POSITION_PRICE_OPEN) * lot;
    }
@@ -609,8 +630,7 @@ double GetBasketFloatingPnL()
    double t = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, g_BasketDirection)) continue;
       t += PositionGetDouble(POSITION_PROFIT);
    }
    return t;
@@ -631,8 +651,7 @@ void UpdateAllTPs()
    g_CurrentTP    = tpPrice;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, g_BasketDirection)) continue;
       ulong  t  = PositionGetInteger(POSITION_TICKET);
       double ct = PositionGetDouble(POSITION_TP);
       if(MathAbs(ct - tpPrice) < g_Point * 0.5) continue;
@@ -682,8 +701,7 @@ void ManageTrailingStop()
       newSL = NormalizeDouble(newSL, g_Digits);
       for(int i = PositionsTotal() - 1; i >= 0; i--)
       {
-         if(PositionGetSymbol(i) != _Symbol) continue;
-         if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+         if(!IsValidPosition(i, g_BasketDirection)) continue;
          
          ulong t = PositionGetInteger(POSITION_TICKET);
          double currentSL = PositionGetDouble(POSITION_SL);
@@ -712,14 +730,31 @@ bool GetBasketInfo(int &dir, double &avgP, double &totL,
                    double &lastP, int &lvl)
 {
    totL = 0; double ws = 0; lastP = 0; lvl = 0; dir = 0;
+   
+   int actualDir = g_BasketDirection;
+   if(actualDir == 0)
+   {
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      {
+         if(PositionGetSymbol(i) != _Symbol) continue;
+         long magic = PositionGetInteger(POSITION_MAGIC);
+         if(magic == MagicNumber || (AbsorbManualTrades && magic == 0))
+         {
+            actualDir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+            break;
+         }
+      }
+   }
+   
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, actualDir)) continue;
+      
       double lot = PositionGetDouble(POSITION_VOLUME);
       double op  = PositionGetDouble(POSITION_PRICE_OPEN);
       int    tp  = (int)PositionGetInteger(POSITION_TYPE);
       if(dir == 0) dir = (tp == POSITION_TYPE_BUY) ? 1 : -1;
+      
       totL += lot; ws += op * lot; lvl++;
       if(lastP == 0.0) { lastP = op; continue; }
       if(dir ==  1 && op < lastP) lastP = op;
@@ -738,8 +773,7 @@ double GetFirstOrderPrice(int dir)
    double firstP = 0.0;
    for(int i = 0; i < PositionsTotal(); i++)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, dir)) continue;
       double op = PositionGetDouble(POSITION_PRICE_OPEN);
       if(firstP == 0.0) { firstP = op; continue; }
       if(dir == 1 && op > firstP) firstP = op; // For BUY, highest price is first
@@ -756,8 +790,7 @@ double GetLastOrderPrice(int dir)
    double w = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, dir)) continue;
       double op = PositionGetDouble(POSITION_PRICE_OPEN);
       if(w == 0.0) { w = op; continue; }
       if(dir ==  1 && op < w) w = op;
@@ -992,8 +1025,7 @@ void CloseAllPositions()
 {
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      if(PositionGetSymbol(i) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+      if(!IsValidPosition(i, g_BasketDirection)) continue;
       ulong t = PositionGetInteger(POSITION_TICKET);
       if(!trade.PositionClose(t))
          Print("CloseAll failed ticket=", t, " err=", GetLastError());
@@ -1388,10 +1420,7 @@ void UpdateTelemetry()
 
    for(int i=PositionsTotal()-1;i>=0;i--)
    {
-      if(PositionGetSymbol(i)!=_Symbol)
-         continue;
-
-      if(PositionGetInteger(POSITION_MAGIC)!=MagicNumber)
+      if(!IsValidPosition(i, g_BasketDirection))
          continue;
 
       totalLots += PositionGetDouble(POSITION_VOLUME);
@@ -2173,8 +2202,7 @@ WriteDailyStats();
       double avgPrice = BasketAveragePrice();
       for(int i = PositionsTotal() - 1; i >= 0; i--)
       {
-         if(PositionGetSymbol(i) != _Symbol) continue;
-         if(PositionGetInteger(POSITION_MAGIC) != MagicNumber) continue;
+         if(!IsValidPosition(i, g_BasketDirection)) continue;
          totalLots += PositionGetDouble(POSITION_VOLUME);
       }
       
