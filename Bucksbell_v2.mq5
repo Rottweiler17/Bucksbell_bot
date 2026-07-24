@@ -1,4 +1,4 @@
-//+------------------------------------------------------------------+
+﻿//+------------------------------------------------------------------+
 //|                        XAUUSD_GridEA.mq5                         |
 //|            Production-Grade Controlled Grid Trading EA            |
 //|            For XAUUSD H1 — Single Basket Architecture             |
@@ -178,9 +178,9 @@ input double MaxBasketLossPct   = 100;  // Early basket exit if loss > X% balanc
 
 input group "=== SURVIVAL THROTTLE ==="
 input double DD_Level1_Pct      = 2.5;  // DD% to trigger Level 1 stretch
-input double DD_Level1_Mult     = 3;   // Multiplier for Level 1 stretch (e.g., 1.5x distance)
+input double DD_Level1_Mult     = 1.5;   // Multiplier for Level 1 stretch (e.g., 1.5x distance)
 input double DD_Level2_Pct      = 5.0;  // DD% to trigger Level 2 stretch
-input double DD_Level2_Mult     = 6;   // Multiplier for Level 2 stretch (e.g., 2.0x distance)
+input double DD_Level2_Mult     = 62;   // Multiplier for Level 2 stretch (e.g., 2.0x distance)
 input double DD_Level3_Pct      = 12.5; // DD% to trigger Level 3 stretch
 input double DD_Level3_Mult     = 10;   // Multiplier for Level 3 stretch (e.g., 10x distance)
 input double DD_Pause_Pct       = 50.0;  // DD% to pause new grid entries
@@ -209,7 +209,7 @@ input int    MinsAfterNews      = 20;    // Pause X mins after news
 input bool   BlockGridOnNews    = true;  // Block grid expansion during news (Level 2+)
 
 input group "=== EXTREME CRASH PROTECTION ==="
-input bool            UseCrashProtection      = true;       // Enable Extreme Crash Protection
+input bool            UseCrashProtection      = false;       // Enable Extreme Crash Protection
 input ENUM_TIMEFRAMES CrashTimeframe          = PERIOD_M15; // Timeframe for crash detection (M5 or M15)
 input int             CrashVelocityBars       = 2;          // Velocity: number of bars to check
 input int             CrashVelocityPoints     = 5000;        // Velocity: points move limit across bars
@@ -1972,8 +1972,8 @@ int OnInit()
          break;
       case GRID_V13:
          g_BotName = "Bucksbell_v13_Aggressive";
-         activeLots = "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,0.11,0.13,0.14,0.15,0.16,0.16,0.17,0.19,0.21,0.23,0.26,0.28,0.31,0.33,0.35,0.40,0.43,0.46,0.48,0.50,0.53,0.56,0.60,0.63,0.65,0.67,0.69,0.71,0.74,0.77,0.80,0.84,0.88,0.93,0.95,0.98,1.00,1.10,1.20,1.30,1.50,1.60,1.80,1.95,2.00,2.10,2.20,2.30,2.40,2.50,2.60,2.70,2.80,2.90,3.10,3.30,3.60,3.80,3.90,4.00,4.10,4.20,4.30,4.40,4.50,4.60,4.70,4.80,4.90,5.00,5.10,5.20,5.30,5.40,5.50,5.60,5.70,5.80,5.90,6.00,6.10,6.20,6.30,6.40,6.50,6.60,6.70,6.80,6.90,7.00";
-         activeDist = "100,100,100,100,100,150,150,150,150,150,200,200,200,200,250,250,250,250,250,250,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,350,350,350,350,350,350,380,380,380,380,390,400,400,400,400,400,400,400,430,430,430,430,430,430,400,430,430,470,470,470,470,470,470,470,470,500,500,500,500,500,500,500,500,500,500,500,500,500,500,500";
+         activeLots = "0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.10,0.11,0.12,0.13,0.13,0.14,0.15,0.16,0.16,0.17,0.18,0.19,0.20,0.21,0.23,0.26,0.28,0.31,0.33,0.35,0.40,0.43,0.46,0.48,0.50,0.53,0.56,0.60,0.63,0.65,0.67,0.69,0.71,0.74,0.77,0.80,0.84,0.88,0.93,0.95,0.98,1.00,1.10,1.20,1.30,1.50,1.60,1.80,1.95,2.00,2.10,2.20,2.30,2.40,2.50,2.60,2.70,2.80,2.90,3.10,3.30,3.60,3.80,3.90,4.00,4.10,4.20,4.30,4.40,4.50,4.60,4.70,4.80,4.90,5.00,5.10,5.20,5.30,5.40,5.50,5.60,5.70,5.80,5.90,6.00,6.10,6.20,6.30,6.40,6.50,6.60,6.70,6.80,6.90,7.00";
+         activeDist = "100,100,100,100,100,150,150,150,200,200,200,250,250,250,250,250,250,300,300,300,300,300,300,300,300,300,300,300,500,300,300,300,300,300,300,300,300,300,300,300,300,300,300,300,500,300,300,300,300,300,300,300,300,300,350,350,350,350,350,350,380,380,380,380,390,400,400,400,400,400,400,400,430,430,430,430,430,430,400,430,430,470,470,470,470,470,470,470,470,500,500,500,500,500,500,500,500,500,500,500,500,500,500,500";
          break;
       case GRID_CUSTOM: 
          g_BotName = CustomBotName;
