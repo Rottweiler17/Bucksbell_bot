@@ -1,0 +1,12 @@
+Strategy,2025_ROI%,2025_DD%,2025_Blown,2026_9m_ROI%,2026_9m_DD%,2026_9m_Blown,Full17m_ROI%,Full17m_DD%,Full17m_Blown,Full17m_Baskets,Full17m_RetDD,Q4_ROI%,Q4_DD%,Q4_Blown,Q4_MaxLvl
+24/7 Raw v13 (Current Preset),-100.0,100.0,True,-100.0,100.0,True,-100.0,100.0,True,1124,-0.61,-47.69,62.19,False,60
+Morning Only: 01-04 UTC (06:30-09:30 IST) [Mode A],24.09,9.83,False,51.22,9.57,False,75.71,9.83,False,1498,6.81,5.78,2.51,False,30
+Morning Extended: 01-05 UTC (06:30-10:30 IST) [Mode A],26.67,9.81,False,57.65,9.5,False,85.38,9.81,False,1715,7.67,6.76,2.51,False,30
+Morning+Afternoon: 01-05 & 08-10 UTC (06:30-10:30 & 13:30-15:30 IST) [Mode A],38.1,28.33,False,83.84,11.16,False,122.98,28.33,False,2529,3.89,9.63,9.23,False,44
+Morning+Afternoon (Core): 01-04 & 08-10 UTC (06:30-09:30 & 13:30-15:30 IST) [Mode A],35.68,28.38,False,77.58,11.44,False,113.68,28.38,False,2329,3.59,8.73,9.31,False,44
+"Morning+Afternoon+Eve: 01-04, 08-10 & 14 UTC [Mode A]",48.83,28.04,False,102.87,19.66,False,152.48,28.04,False,3134,4.54,11.35,9.13,False,44
+Morning+Afternoon (Core) [Mode B - Freeze Grid Outside],-100.0,100.0,True,-100.0,100.0,True,-100.0,100.0,True,363,-0.81,7.79,6.08,False,40
+Morning+Afternoon (Core) [Mode C - Hard Close Outside],0.44,2.68,False,6.93,9.91,False,7.37,9.86,False,2530,0.72,-2.69,1.4,False,25
+Morning+Afternoon (Core) + CrashProt + ATRStretch,35.12,28.39,False,-100.0,100.0,True,-100.0,100.0,True,935,-0.66,8.68,9.31,False,44
+Morning+Afternoon (Core) + ADX<28 + CrashProt + ATRStretch,14.26,28.11,False,-100.0,100.0,True,-100.0,100.0,True,429,-0.81,4.07,9.66,False,44
+Morning+Afternoon (Core) + 35% BasketSL + CrashProt + ATR,35.12,28.39,False,-44.14,49.58,False,-41.09,45.94,False,2256,-0.8,8.68,9.31,False,44

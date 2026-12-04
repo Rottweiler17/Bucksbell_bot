@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                        XAUUSD_GridEA.mq5                         |
 //|            Production-Grade Controlled Grid Trading EA            |
 //|            For XAUUSD H1 — Single Basket Architecture             |
@@ -204,6 +204,12 @@ input int             CrashMinGridLevel       = 3;          // Stress: minimum g
 input double          CrashMinDrawdownPct     = 2.0;        // Stress: minimum floating drawdown %
 input int             CrashHaltMinutes        = 60;         // Cooldown halt duration in minutes
 
+input group "=== SESSION / ENTRY HOURS MATRIX (MODE A) ==="
+input bool   UseEntrySessionFilter = true;          // Only open NEW Level 1 baskets in allowed UTC hours
+input int    BrokerGMTOffset       = 3;             // Broker server GMT offset (Vantage=+3/+2, Exness=0)
+input string AllowedEntryHoursUTC  = "2,3,4,8,9";   // Allowed UTC hours (0-23); e.g. 2,3,4 or 2,3,4,8,9 or 2,3,4,8,9,17,23
+input bool   BlockGridOutsideHours = false;         // false = Mode A (keep averaging/closing open baskets 24/7)
+
 
 //+------------------------------------------------------------------+
 //| Parsed Grid Arrays (filled from CSV strings in OnInit)           |
@@ -274,6 +280,8 @@ double   g_RealBalance        = 0.0;
 
 string   g_BlockReason        = "";
 int      g_ConsecutiveAdverseCandles = 0;
+bool     g_AllowedHoursUTC[24];
+string   g_ParsedHoursSummary = "ALL";
 
 enum CLOSE_REASON { CLOSE_TP, CLOSE_LOSS_EXIT, CLOSE_EQUITY_STOP };
 
@@ -1160,6 +1168,13 @@ void CheckGridExpansion()
       return;
    }
 
+   // Gate 1.8: Optional strict grid hours block (disabled in recommended Mode A)
+   if(UseEntrySessionFilter && BlockGridOutsideHours && !IsEntryHourAllowed())
+   {
+      g_BlockReason = StringFormat("Grid paused: UTC %02d outside matrix", GetCurrentUTCHour());
+      return;
+   }
+
    // Gate 2: consecutive candle trend detector
    if(TrendPauseCandles > 0 && g_ConsecutiveAdverseCandles >= TrendPauseCandles)
    {
@@ -1249,6 +1264,60 @@ void CheckBasketTP()
 }
 
 //+------------------------------------------------------------------+
+//| Session / Entry Hours Matrix Helpers                             |
+//+------------------------------------------------------------------+
+void ParseEntryHoursMatrix()
+{
+   for(int h = 0; h < 24; h++) g_AllowedHoursUTC[h] = false;
+   if(!UseEntrySessionFilter)
+   {
+      g_ParsedHoursSummary = "ALL (24/7)";
+      return;
+   }
+
+   string csv = AllowedEntryHoursUTC;
+   StringTrimLeft(csv);
+   StringTrimRight(csv);
+   string parts[];
+   int n = StringSplit(csv, ',', parts);
+   string summary = "";
+   int count = 0;
+   for(int i = 0; i < n; i++)
+   {
+      string s = parts[i];
+      StringTrimLeft(s);
+      StringTrimRight(s);
+      if(StringLen(s) == 0) continue;
+      int h = (int)StringToInteger(s);
+      if(h >= 0 && h <= 23 && !g_AllowedHoursUTC[h])
+      {
+         g_AllowedHoursUTC[h] = true;
+         summary += (count > 0 ? "," : "") + StringFormat("%02d", h);
+         count++;
+      }
+   }
+   g_ParsedHoursSummary = (count > 0) ? summary : "NONE";
+   Print("Session Matrix initialized (BrokerGMTOffset=", BrokerGMTOffset,
+         "): Allowed UTC hours = [", g_ParsedHoursSummary,
+         "] | BlockGridOutsideHours=", BlockGridOutsideHours ? "true" : "false");
+}
+
+int GetCurrentUTCHour()
+{
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   return (((dt.hour - BrokerGMTOffset) % 24) + 24) % 24;
+}
+
+bool IsEntryHourAllowed()
+{
+   if(!UseEntrySessionFilter) return true;
+   int utcH = GetCurrentUTCHour();
+   if(utcH < 0 || utcH > 23) return false;
+   return g_AllowedHoursUTC[utcH];
+}
+
+//+------------------------------------------------------------------+
 //| EvaluateEntry                                                    |
 //+------------------------------------------------------------------+
 void EvaluateEntry()
@@ -1256,6 +1325,13 @@ void EvaluateEntry()
    if(g_TradingHalted || g_BasketActive) return;
    if(CountPositions() > 0) return;
    if(!CheckSpread()) return;
+
+   // Session / Entry Hours Matrix (Mode A: blocks NEW L1 baskets only)
+   if(!IsEntryHourAllowed())
+   {
+      g_BlockReason = StringFormat("Session Matrix: UTC %02d:xx (Management Only)", GetCurrentUTCHour());
+      return;
+   }
 
    // News Filter Check
    if(IsNewsTime())
@@ -1965,6 +2041,7 @@ int OnInit()
 
    // Print full table to Journal for verification
    ValidateAndPrintGridTable();
+   ParseEntryHoursMatrix();
 
    // ── Trade setup ──────────────────────────────────────────────────
    trade.SetExpertMagicNumber(MagicNumber);
@@ -2236,6 +2313,15 @@ WriteDailyStats();
        }
    }
 
+   string sessionStr = "OFF (24/7)";
+   if(UseEntrySessionFilter)
+   {
+      int utcH = GetCurrentUTCHour();
+      sessionStr = StringFormat("ON [%s] | UTC %02d (%s)",
+                                g_ParsedHoursSummary, utcH,
+                                IsEntryHourAllowed() ? "ENTRY OPEN" : "MGMT ONLY");
+   }
+
    Comment(StringFormat(
       "=== XAUUSD Grid EA v1.6 [Manual Table]%s ===\n"
       "Account: %s | Bal: %.2f | Eq: %.2f | DD: %.2f%%\n"
@@ -2256,6 +2342,7 @@ WriteDailyStats();
       "Max Excursion: %.2f pts [All-Time: %.2f pts]\n"
       "--------------------------------------------------\n"
       "FILTERS & SYSTEM:\n"
+      "Session Matrix: %s\n"
       "News Filter: %s\n"
       "Next High Impact News: %s\n"
       "EMA(%d): %.5f (Dist: %.0f) | ATR: %.2f (Avg: %.2f)\n"
@@ -2281,6 +2368,7 @@ WriteDailyStats();
       g_MaxGridDepth_Daily, g_MaxGridDepth_AllTime,
       g_MaxMarginUsedPct_Daily, g_MaxMarginUsedPct_AllTime,
       g_MaxBasketExcursion_Daily, g_MaxBasketExcursion_AllTime,
+      sessionStr,
       UseNewsFilter ? (isNewsBlackout ? "ACTIVE (Blackout)" : "ON (Clear)") : "OFF",
       nextNewsStr,
       EMA_Period, ema, emaDist, cATR, aATR,
