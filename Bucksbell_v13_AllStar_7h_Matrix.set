@@ -77,4 +77,5 @@ CrashHaltMinutes=60
 UseEntrySessionFilter=true
 BrokerGMTOffset=3
 AllowedEntryHoursUTC=2,3,4,8,9,17,23
+EntryCutoffMinutes=45
 BlockGridOutsideHours=false

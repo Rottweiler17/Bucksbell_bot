@@ -1,0 +1,81 @@
+; === ACCOUNT TYPE ===
+CentAccount=false
+LotScaleFactor=0.30
+; === GRID PRESET SELECTOR ===
+GridVersion=13
+CustomBotName=Bucksbell_v13_1kCent_5pct
+; === MOBILE NOTIFICATIONS ===
+NotifyOnBasketClose=false
+NotifyOnDDStretch=false
+NotifyOnDDPct=15.0
+NotifyDailySummary=false
+NotifyOnNewsBlock=false
+; === CORE SETTINGS ===
+MaxLevels=100
+MaxLevelsPerBasket=100
+MagicNumber=202401
+; === TREND ENGINE ===
+EMA_Period=200
+; === ENTRY SETTINGS ===
+EntryMode=0
+PullbackPoints=200
+CooldownBars=0
+; === MANUAL TRADES ===
+AbsorbManualTrades=true
+; === TAKE PROFIT & TRAILING ===
+TP_Mode=1
+TP_Points=800
+TP_StepPoints=50
+TP_MinPoints=400
+TP1_Points=800
+TP2_Points=400
+MaxLegs_TP1=5
+UseTrailingStop=false
+TrailingStartPts=400
+TrailingStepPts=150
+; === RISK MANAGEMENT ===
+EquityStopPercent=0.0
+MaxBasketLossPct=100.0
+; === SURVIVAL THROTTLE ===
+DD_Level1_Pct=8.0
+DD_Level1_Mult=1.5
+DD_Level2_Pct=12.0
+DD_Level2_Mult=2.0
+DD_Level3_Pct=18.0
+DD_Level3_Mult=2.5
+DD_Pause_Pct=50.0
+MaxLotSize=100.0
+; === TREND FILTER ===
+TrendPauseCandles=0
+TrendReentryGuard=0
+; === FILTERS ===
+MaxSpreadPoints=500
+ATR_Period=14
+ATR_Multiplier=2.0
+UseATR_Distance=false
+ATR_Stretch_Trigger=1.5
+ATR_Stretch_Max=10.0
+MaxEMADistance=100000
+; === AUTO NEWS FILTER (MQL5 CALENDAR) ===
+UseNewsFilter=true
+FilterHighImpact=true
+FilterMedImpact=false
+NewsCurrency=USD
+MinsBeforeNews=30
+MinsAfterNews=20
+BlockGridOnNews=true
+; === EXTREME CRASH PROTECTION ===
+UseCrashProtection=false
+CrashTimeframe=15
+CrashVelocityBars=2
+CrashVelocityPoints=5000
+CrashSingleBarATR_Mult=5.0
+CrashMinGridLevel=3
+CrashMinDrawdownPct=2.0
+CrashHaltMinutes=60
+; === SESSION / ENTRY HOURS MATRIX (MODE A) ===
+UseEntrySessionFilter=true
+BrokerGMTOffset=3
+AllowedEntryHoursUTC=2,3,4,8,9,17,23
+EntryCutoffMinutes=45
+BlockGridOutsideHours=false
