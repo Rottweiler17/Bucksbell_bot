@@ -1,4 +1,4 @@
-; === ACCOUNT TYPE ===
+`; === ACCOUNT TYPE ===
 CentAccount=false
 LotScaleFactor=0.20
 ; === GRID PRESET SELECTOR ===
